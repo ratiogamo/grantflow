@@ -1,5 +1,5 @@
-# GrantFlow — static SPA served by nginx (no build step).
-# Pure front-end clickable prototype; Easypanel builds this and serves on port 80.
+# GrantFlow — Node HTTP server for the landing page, demo login and protected workspace.
+# EasyPanel builds this image and serves it on port 80.
 FROM node:24-alpine
 WORKDIR /app
 ENV PORT=80

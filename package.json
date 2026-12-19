@@ -1,4 +1,15 @@
 {
+  "name": "grantflow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GrantFlow \u2014 a small-business grant workspace demo with a public landing page and PIN-gated workspace.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "playwright test --workers=1"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1"

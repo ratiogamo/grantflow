@@ -165,10 +165,10 @@
               <div class="title">${esc(o.title)}</div>
               <div class="meta">
                 ${statusPill(o.status)}
-                <span class="pill">${esc(o.phase)}</span>
-                <span class="pill cyan">${o.deadline ? "Due " + fmtDate(o.deadline) : "Rolling"}</span>
-                <span class="pill violet">${awardText(o)}</span>
-                ${o.inPipeline ? `<span class="pill green">In pipeline</span>` : ""}
+                <span class="pill pill-wrap">${esc(o.phase)}</span>
+                <span class="pill cyan pill-wrap">${o.deadline ? "Due " + fmtDate(o.deadline) : "Rolling"}</span>
+                <span class="pill violet pill-wrap">${awardText(o)}</span>
+                ${o.inPipeline ? `<span class="pill green pill-wrap">In pipeline</span>` : ""}
               </div>
             </div>
             <div class="right"><span class="faint" style="font-size:12px">${esc(o.number)}</span><span class="btn sm">View →</span></div>
@@ -374,7 +374,12 @@
           <div class="company-chip"><span class="dot"></span>${esc(D.company.dba)}</div>
         </div>
         <div class="content">${body}</div>
-      </div>`;
+        <div class="mob-nav-pad"></div>
+      </div>
+      <nav class="mob-nav"><div class="row">
+        ${NAV.map((n) => `<a class="${state.route.name === n.key || (n.key === "matches" && state.route.name === "opportunity") ? "active" : ""}" href="#/${n.key}">
+          <span class="ico">${n.ico}</span>${n.label}</a>`).join("")}
+      </div></nav>`;
   }
 
   window.addEventListener("hashchange", onHash);

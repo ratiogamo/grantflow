@@ -93,15 +93,15 @@
 
   const missing = () => heading('NOT FOUND', 'This page isn’t available', 'This link may be incomplete or no longer point to a demo page.', link('matches', 'Go to Discover', 'button primary'));
   function render(moveFocus = false) {
-    const [pathname, query] = (location.hash.slice(1) || `${location.pathname}${location.search}`).replace(/^\//, '').replace(/\/(?=$|\?)/, '').split('?');
+    const [pathname, query] = (location.hash.slice(1) || `${location.pathname.slice(4)}${location.search}`).replace(/^\//, '').replace(/\/(?=$|\?)/, '').split('?');
     const route = pathname || 'dashboard';
     const [page, param] = route.split('/');
     const o = find(param || (route === 'draft' ? 'o3' : ''));
     const current = page === 'opportunity' ? 'matches' : page === 'draft' ? 'pipeline' : page;
     const content = route === 'dashboard' ? dashboard() : route === 'matches' ? matches(new URLSearchParams(query)) : route === 'pipeline' ? pipeline() : route === 'profile' ? profile() : route === 'compliance' ? readiness() : o && (route === 'draft' || route === `draft/${o.id}`) ? draft(o) : o && route === `opportunity/${o.id}` ? opportunity(o) : missing();
     app.innerHTML = `<aside class="sidebar"><a class="brand" href="#/dashboard"><span class="mark" aria-hidden="true">G</span><span>GrantFlow<small>FUNDING WORKSPACE</small></span></a><nav aria-label="Workspace">${nav.map(([p, label, i]) => `<a href="#/${p}"${current === p ? ` aria-current="${page === p ? 'page' : 'location'}"` : ''}>${icon(i)}<span>${label}</span></a>`).join('')}</nav><div class="side-note"><strong>Demo workspace</strong><span>Local to this browser</span></div></aside>
-      <main id="main" tabindex="-1"><div class="topbar"><span class="workspace-name">${e(data.profile.name)}</span>${tag('Prototype')}</div><div class="content"><p class="demo-note">Sample opportunities only. Changes are stored in this browser; nothing is sent to an agency.</p>${content}</div></main>`;
-    document.title = route === 'dashboard' ? 'GrantFlow | Small Business Grant Workspace Demo' : `${app.querySelector('h1').textContent} · GrantFlow`;
+      <main id="main" tabindex="-1"><div class="topbar"><span class="workspace-name">${e(data.profile.name)}</span><form method="post" action="/logout"><button class="button">Log out</button></form></div><div class="content"><p class="demo-note">Sample opportunities only. Changes are stored in this browser; nothing is sent to an agency.</p>${content}</div></main>`;
+    document.title = `${app.querySelector('h1').textContent} · GrantFlow`;
     if (moveFocus) { scrollTo(0, 0); app.querySelector('h1').focus({ preventScroll: true }); }
   }
 
@@ -128,8 +128,9 @@
     if (ready) { data.readiness[ready] = target.checked; save('Readiness updated.'); }
   });
   app.addEventListener('submit', event => {
-    event.preventDefault();
     const form = event.target;
+    if (!form.dataset.form) return;
+    event.preventDefault();
     const f = new FormData(form);
     if (form.dataset.form === 'search') {
       const params = new URLSearchParams();

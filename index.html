@@ -24,23 +24,20 @@
   <meta name="twitter:image" content="https://portfolio-grantflow.zi1cc5.easypanel.host/assets/grantflow-share-v1.png" />
   <meta name="twitter:image:alt" content="GrantFlow demo showing the Discover, Organize, and Draft steps." />
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"GrantFlow","url":"https://portfolio-grantflow.zi1cc5.easypanel.host/","inLanguage":"en-US"}</script>
-  <link rel="stylesheet" href="/css/styles.css?v=3" />
+  <link rel="stylesheet" href="/css/styles.css?v=4" />
+  <link rel="stylesheet" href="/css/landing.css?v=1" />
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <link rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
 </head>
 <body>
   <a class="skip button" href="#main">Skip to content</a>
-  <div id="app" class="app">
-    <main id="main" class="fallback" tabindex="-1">
-      <p class="eyebrow">GRANTFLOW · INTERACTIVE DEMO</p>
-      <h1>Small business grant workspace</h1>
-      <p class="lede">Search sample funding opportunities, organize deadlines and requirements, and prepare application drafts. GrantFlow is a prototype: listings are fictional and edits stay in your browser.</p>
-      <noscript><p class="lede">Enable JavaScript to use the interactive workspace.</p></noscript>
-    </main>
-  </div>
-  <div id="status" class="status" role="status"></div>
-  <script src="/js/data.js?v=2.1"></script>
-  <script src="/js/app.js?v=3"></script>
+  <header class="landing-nav"><a class="brand" href="/"><span class="mark" aria-hidden="true">G</span>GrantFlow</a><a class="button" href="/login">Log in</a></header>
+  <main id="main" class="landing-main" tabindex="-1">
+    <section class="landing-hero"><div class="stack"><p class="eyebrow">GRANTFLOW · INTERACTIVE DEMO</p><h1>Small business grant workspace</h1><p class="lede">Find sample funding opportunities, organize deadlines and requirements, and prepare application drafts in one place.</p><div class="actions"><a class="button primary" href="/login">Open the demo</a></div><p class="muted">Private demo access. Listings are fictional; edits stay in your browser.</p></div><img src="/assets/grantflow-share-v1.png" width="1200" height="630" alt="GrantFlow’s three steps: Discover, Organize, and Draft."></section>
+    <section aria-labelledby="workflow-heading" class="landing-workflow"><h2 id="workflow-heading">From opportunity to application</h2><div class="metrics"><article class="surface panel"><p class="eyebrow">01 · DISCOVER</p><h3>Find relevant opportunities</h3><p class="muted">Search sample programs and rank them by your business focus.</p></article><article class="surface panel"><p class="eyebrow">02 · ORGANIZE</p><h3>Track what’s due</h3><p class="muted">Save opportunities to a pipeline, set target dates, and check off requirements.</p></article><article class="surface panel"><p class="eyebrow">03 · DRAFT</p><h3>Prepare the application</h3><p class="muted">Write, save, and download draft notes. Nothing is submitted to an agency.</p></article></div></section>
+  </main>
+  <footer class="landing-footer"><span>GrantFlow · Small business funding workspace</span><a class="text-link" href="/login">Demo login</a></footer>
+  <script src="/js/landing.js?v=1"></script>
 </body>
 </html>

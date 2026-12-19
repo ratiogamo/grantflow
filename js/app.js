@@ -101,7 +101,7 @@
     const content = route === 'dashboard' ? dashboard() : route === 'matches' ? matches(new URLSearchParams(query)) : route === 'pipeline' ? pipeline() : route === 'profile' ? profile() : route === 'compliance' ? readiness() : o && (route === 'draft' || route === `draft/${o.id}`) ? draft(o) : o && route === `opportunity/${o.id}` ? opportunity(o) : missing();
     app.innerHTML = `<aside class="sidebar"><a class="brand" href="#/dashboard"><span class="mark" aria-hidden="true">G</span><span>GrantFlow<small>FUNDING WORKSPACE</small></span></a><nav aria-label="Workspace">${nav.map(([p, label, i]) => `<a href="#/${p}"${current === p ? ` aria-current="${page === p ? 'page' : 'location'}"` : ''}>${icon(i)}<span>${label}</span></a>`).join('')}</nav><div class="side-note"><strong>Demo workspace</strong><span>Local to this browser</span></div></aside>
       <main id="main" tabindex="-1"><div class="topbar"><span class="workspace-name">${e(data.profile.name)}</span>${tag('Prototype')}</div><div class="content"><p class="demo-note">Sample opportunities only. Changes are stored in this browser; nothing is sent to an agency.</p>${content}</div></main>`;
-    document.title = `${app.querySelector('h1').textContent} · GrantFlow`;
+    document.title = route === 'dashboard' ? 'GrantFlow | Small Business Grant Workspace Demo' : `${app.querySelector('h1').textContent} · GrantFlow`;
     if (moveFocus) { scrollTo(0, 0); app.querySelector('h1').focus({ preventScroll: true }); }
   }
 

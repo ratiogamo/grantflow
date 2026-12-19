@@ -101,4 +101,36 @@ test('deployed nginx serves direct routes and rejects missing assets', async ({ 
   await page.goto('/pipeline');
   await expect(page.getByRole('heading', { name: 'Application pipeline' })).toBeVisible();
   expect((await request.get('/js/not-a-real-file.js')).status()).toBe(404);
+  expect((await request.get('/not-a-real-page')).status()).toBe(404);
+});
+
+test('search and social previews work from raw HTML without JavaScript', async ({ browser, baseURL, request }) => {
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
+  try {
+    const page = await context.newPage();
+    const response = await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Small business grant workspace' })).toBeVisible();
+    await expect(page).toHaveTitle('GrantFlow | Small Business Grant Workspace Demo');
+    const canonical = await page.locator('link[rel=canonical]').getAttribute('href');
+    expect(canonical).toBe('https://portfolio-grantflow.zi1cc5.easypanel.host/');
+    const imageUrl = await page.locator('meta[property="og:image"]').getAttribute('content');
+    expect(imageUrl).toBe(`${canonical}assets/grantflow-share-v1.png`);
+    await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', imageUrl);
+    const image = await request.get(new URL(imageUrl).pathname);
+    expect(image.ok()).toBeTruthy();
+    expect(image.headers()['content-type']).toContain('image/png');
+    const png = await image.body();
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+    expect(png.length).toBeLessThan(1024 * 1024);
+    expect(JSON.parse(await page.locator('script[type="application/ld+json"]').textContent()).url).toBe(canonical);
+    expect(await (await request.get('/robots.txt')).text()).toContain(`Sitemap: ${canonical}sitemap.xml`);
+    expect(await (await request.get('/sitemap.xml')).text()).toContain(`<loc>${canonical}</loc>`);
+    for (const icon of ['/assets/favicon-48.png', '/assets/apple-touch-icon.png']) expect((await request.get(icon)).ok()).toBeTruthy();
+    if (process.env.GRANTFLOW_TEST_URL) {
+      expect(response.headers()['x-robots-tag']).toBeUndefined();
+      expect((await request.get('/pipeline')).headers()['x-robots-tag']).toBe('noindex');
+      expect(image.headers()['x-robots-tag']).toBeUndefined();
+    }
+  } finally { await context.close(); }
 });

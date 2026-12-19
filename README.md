@@ -23,3 +23,7 @@ npx playwright test --workers=1
 The browser suite starts its own static server. Set `GRANTFLOW_TEST_URL` to run it against a deployment instead. On Linux, use `npx playwright install --with-deps chromium` if the system browser libraries are missing.
 
 EasyPanel serves the app with nginx on port 80 from this repo’s `main` branch. Production supports hash links and direct paths. The Python development server supports hash links only.
+
+## Search and social previews
+
+The homepage is the only canonical indexable URL. Existing workspace routes still work but are not intended as separate search results. If the hostname changes, update the URLs in `index.html`, `robots.txt`, `sitemap.xml`, and the browser test. The editable share-card source is `assets/share-v1.svg`; the `1200 × 630` PNG is what crawlers fetch. Use a new filename when replacing the share image so link preview caches can refresh.

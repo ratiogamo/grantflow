@@ -1,6 +1,6 @@
 # Contributing
 
-GrantFlow is a small vanilla HTML/CSS/JS demo served by a dependency-free Node.js HTTP server. Contributions should keep it simple, accessible, and honest about what the demo does.
+GrantFlow is a small vanilla HTML/CSS/JS app served by a dependency-free Node.js HTTP server. Contributions should keep it simple, accessible, and honest about what the app does.
 
 ## Local workflow
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.0 — 2026-12-31
+
+- GrantFlow is now a grant-service workspace: inquiries, clients, Grants.gov import, drafting, submission gate, follow-up, client reports and flat-fee tracking.
+- Records are stored on the server in `DATA_DIR`; the sample data and browser-only storage are gone.
+
 ## 2026-12-19 — Public demo readiness
 
 - Added LICENSE, privacy notice, security policy, contribution guide, support guide, demo guide, architecture and operations docs.

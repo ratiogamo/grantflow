@@ -2,7 +2,7 @@
   "name": "grantflow",
   "version": "1.0.0",
   "private": true,
-  "description": "GrantFlow \u2014 a small-business grant workspace demo with a public landing page and PIN-gated workspace.",
+  "description": "GrantFlow \u2014 a flat-fee grant service workspace with a public inquiry page and owner login.",
   "scripts": {
     "start": "node server.js",
     "test": "playwright test --workers=1"

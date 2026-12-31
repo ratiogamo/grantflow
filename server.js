@@ -11,6 +11,8 @@ const portal = require('./portal');
 const { GRANTFLOW_USERNAME, GRANTFLOW_PASSWORD, GRANTFLOW_PIN } = process.env;
 const configured = Boolean(GRANTFLOW_USERNAME && GRANTFLOW_PASSWORD && /^\d{3,12}$/.test(GRANTFLOW_PIN || ''));
 const origin = process.env.PUBLIC_ORIGIN || 'https://portfolio-grantflow.zi1cc5.easypanel.host';
+// Sign-in and saves are accepted from the public origin and the custom domain.
+const origins = new Set([origin, 'https://grant.l2gseo.com']);
 const secure = new URL(origin).protocol === 'https:';
 if (!secure && !['127.0.0.1', 'localhost'].includes(new URL(origin).hostname)) throw new Error('HTTPS required outside localhost');
 const signingKey = randomBytes(32); // A container restart intentionally ends sessions.
@@ -69,7 +71,7 @@ function login(req, res, { message = '', code = 200, next = '/app/' } = {}) {
 }
 
 async function form(req, limit = 4096) {
-  if (req.headers.origin !== origin || !/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers['content-type'] || '')) return null;
+  if (!origins.has(req.headers.origin) || !/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers['content-type'] || '')) return null;
   let value = '';
   for await (const chunk of req) {
     value += chunk.toString();
@@ -102,7 +104,7 @@ async function api(req, res, url) {
     let values = {}, raw;
     if (req.method !== 'GET') {
       // The exact-origin check blocks cross-site writes.
-      if (req.headers.origin !== origin) throw new Fail(403, 'Invalid request');
+      if (!origins.has(req.headers.origin)) throw new Fail(403, 'Invalid request');
       const upload = req.method === 'POST' && parts[0] === 'grants' && parts[2] === 'files';
       raw = await body(req, upload ? MAX_FILE : 1024 * 1024);
       if (!upload && raw.length) {

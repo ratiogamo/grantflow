@@ -10,7 +10,10 @@ Inquiry → client intake → service agreement → find a grant → draft → c
 - Grants.gov search and import; state, city and foundation grants are added by hand.
 - Seven-section application draft, optional AI drafting with your own Anthropic key, file uploads and a submission checklist.
 - An application cannot be marked submitted without recorded client approval, a date and a confirmation number.
-- Follow-up log, deadlines, fees, win rate and a private read-only report link per client.
+- Three roles: the admin (everything), representatives (assigned clients only; no fees, settings, inquiries or deletions) and clients (their portal).
+- A private client portal: the client fills in their details, follows progress, approves the draft or asks for changes. Editing the text or amount withdraws the approval.
+- Next step and readiness score for every application, risk warnings, insights by funder and client, draft reuse and a calendar export.
+- Follow-up log, deadlines, fees and win rate.
 
 It does not submit to funders. You submit in the funder's portal under your own delegated login and record the confirmation here.
 

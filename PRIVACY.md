@@ -10,7 +10,7 @@ GrantFlow runs no analytics, advertising or third-party scripts and does not sel
 - Owner settings, including an optional AI provider key.
 
 ## Who can see it
-The signed-in owner. A client report link, when the owner turns it on, shows that client's grant status to anyone who has the link; the owner can turn it off.
+The signed-in owner. A client portal link, when the owner turns it on, lets anyone who has it see that client's grant status, details and any draft in review, edit the details and approve or comment on the draft. Approvals record the typed name and time. The owner can turn the link off.
 
 ## Outside services
 - Grants.gov receives the owner's search words and the number of an imported opportunity.

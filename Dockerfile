@@ -3,7 +3,7 @@
 FROM node:24-alpine
 WORKDIR /app
 ENV PORT=80 DATA_DIR=/data
-COPY server.js api.js store.js index.html thanks.html workspace.html robots.txt sitemap.xml ./
+COPY server.js api.js store.js portal.js index.html thanks.html workspace.html robots.txt sitemap.xml ./
 COPY css ./css
 COPY js ./js
 COPY assets ./assets

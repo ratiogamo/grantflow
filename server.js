@@ -4,8 +4,9 @@ const http = require('node:http');
 const { createHash, createHmac, randomBytes, timingSafeEqual } = require('node:crypto');
 const { readFile } = require('node:fs/promises');
 const path = require('node:path');
-const { handle, addLead, Fail, MAX_FILE } = require('./api');
+const { handle, addLead, Fail, MAX_FILE, teamLogin, actorFor, canSee } = require('./api');
 const { db, filePath } = require('./store');
+const portal = require('./portal');
 
 const { GRANTFLOW_USERNAME, GRANTFLOW_PASSWORD, GRANTFLOW_PIN } = process.env;
 const configured = Boolean(GRANTFLOW_USERNAME && GRANTFLOW_PASSWORD && /^\d{3,12}$/.test(GRANTFLOW_PIN || ''));
@@ -20,16 +21,16 @@ const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; style
 function cookie(kind, value, seconds) {
   return `${name(kind)}=${value}; Max-Age=${seconds}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
-function issue(kind, seconds) {
-  const payload = `${kind}.${Date.now() + seconds * 1000}.${randomBytes(18).toString('base64url')}`;
+function issue(kind, seconds, who = '-') {
+  const payload = `${kind}.${Date.now() + seconds * 1000}.${randomBytes(18).toString('base64url')}.${who}`;
   return cookie(kind, `${payload}.${signature(payload)}`, seconds);
 }
 function signature(value) { return createHmac('sha256', signingKey).update(value).digest('base64url'); }
 function same(a, b) { return timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest()); }
 function authorized(req, kind) {
   const token = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(`${name(kind)}=`))?.slice(name(kind).length + 1) || '';
-  const [type, expiration, nonce, sig, extra] = token.split('.');
-  return configured && type === kind && !extra && /^\d{13}$/.test(expiration) && Number(expiration) > Date.now() && /^[\w-]{24}$/.test(nonce) && /^[\w-]{43}$/.test(sig) && same(sig, signature(`${type}.${expiration}.${nonce}`));
+  const [type, expiration, nonce, who, sig, extra] = token.split('.');
+  return configured && type === kind && !extra && /^\d{13}$/.test(expiration) && Number(expiration) > Date.now() && /^[\w-]{24}$/.test(nonce) && /^[\w-]{43}$/.test(sig) && same(sig, signature(`${type}.${expiration}.${nonce}.${who}`)) && (kind === 'pin' ? who : actorFor(who));
 }
 const attempts = new Map();
 function allowAttempt(kind) {
@@ -64,15 +65,15 @@ function login(req, res, { message = '', code = 200, next = '/app/' } = {}) {
     ? '<label>Username<input name="username" autocomplete="username" required maxlength="100"></label><label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="200"></label>'
     : '<label>Access PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{3,12}" maxlength="12" required></label>';
   const title = unlocked ? 'Log in' : 'Unlock login';
-  send(req, res, configured ? code : 503, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title} | GrantFlow</title><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/styles.css?v=5"><link rel="stylesheet" href="/css/landing.css?v=2"></head><body><main class="auth-shell"><a class="brand" href="/"><span class="mark" aria-hidden="true">G</span>GrantFlow</a><div class="surface panel stack auth-card"><p class="eyebrow">OWNER SIGN-IN · STEP ${unlocked ? '2' : '1'} OF 2</p><h1>${title}</h1><p class="muted">${unlocked ? 'Your PIN was accepted. Enter your username and password.' : 'Enter the access PIN to open the username and password form.'}</p>${message ? `<p class="login-error" role="alert">${htmlEscape(message)}</p>` : ''}${configured ? `<form class="stack" method="post" action="${unlocked ? '/login' : '/unlock'}"><input type="hidden" name="next" value="${htmlEscape(safeNext(next))}">${field}<button class="button primary">${unlocked ? 'Log in' : 'Unlock login'}</button></form>` : '<p class="login-error">Sign-in is temporarily unavailable.</p>'}<a class="text-link" href="/">← Back to home</a></div></main></body></html>`);
+  send(req, res, configured ? code : 503, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title} | GrantFlow</title><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/styles.css?v=5"><link rel="stylesheet" href="/css/landing.css?v=2"></head><body><main class="auth-shell"><a class="brand" href="/"><span class="mark" aria-hidden="true">G</span>GrantFlow</a><div class="surface panel stack auth-card"><p class="eyebrow">TEAM SIGN-IN · STEP ${unlocked ? '2' : '1'} OF 2</p><h1>${title}</h1><p class="muted">${unlocked ? 'Your PIN was accepted. Enter your username and password.' : 'Enter the access PIN to open the username and password form.'}</p>${message ? `<p class="login-error" role="alert">${htmlEscape(message)}</p>` : ''}${configured ? `<form class="stack" method="post" action="${unlocked ? '/login' : '/unlock'}"><input type="hidden" name="next" value="${htmlEscape(safeNext(next))}">${field}<button class="button primary">${unlocked ? 'Log in' : 'Unlock login'}</button></form>` : '<p class="login-error">Sign-in is temporarily unavailable.</p>'}<a class="text-link" href="/">← Back to home</a></div></main></body></html>`);
 }
 
-async function form(req) {
+async function form(req, limit = 4096) {
   if (req.headers.origin !== origin || !/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers['content-type'] || '')) return null;
   let value = '';
   for await (const chunk of req) {
     value += chunk.toString();
-    if (value.length > 4096) return null;
+    if (value.length > limit) return null;
   }
   return new URLSearchParams(value);
 }
@@ -89,11 +90,12 @@ async function body(req, limit) {
 function json(req, res, code, value) { send(req, res, code, JSON.stringify(value), 'application/json; charset=utf-8'); }
 async function api(req, res, url) {
   try {
-    if (!authorized(req, 'session')) throw new Fail(401, 'Your session ended. Log in again.');
+    const actor = authorized(req, 'session');
+    if (!actor) throw new Fail(401, 'Your session ended. Log in again.');
     const parts = url.pathname.slice(5).split('/');
     if (req.method === 'GET' && parts[0] === 'files') {
       const found = db.files.find(f => f.id === parts[1]);
-      if (!found) throw new Fail(404, 'Not found');
+      if (!found || !canSee(actor, found.grantId)) throw new Fail(404, 'Not found');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(found.name)}`);
       return send(req, res, 200, await readFile(filePath(found.id)), 'application/octet-stream');
     }
@@ -108,19 +110,23 @@ async function api(req, res, url) {
       }
     }
     if (parts[0] === 'export') res.setHeader('Content-Disposition', 'attachment; filename="grantflow-export.json"');
-    return json(req, res, 200, await handle(req.method, parts, url.searchParams, values || {}, raw));
+    return json(req, res, 200, await handle(req.method, parts, url.searchParams, values || {}, raw, actor));
   } catch (error) {
     if (!(error instanceof Fail)) console.error(error);
     return json(req, res, error instanceof Fail ? error.code : 500, { error: error instanceof Fail ? error.message : 'Something went wrong. Nothing else changed.' });
   }
 }
-function report(req, res, token) {
+async function report(req, res, url) {
+  const [token, action] = url.pathname.slice(8).split('/');
   const client = token.length === 32 && db.clients.find(c => c.share && same(c.share, token));
-  if (!client) return send(req, res, 404, 'This report link is not active.', mimes['.txt']);
-  const e = v => htmlEscape(String(v ?? ''));
-  const grants = db.grants.filter(g => g.clientId === client.id);
-  const items = grants.map(g => `<section class="surface panel stack"><h2>${e(g.title)}</h2><p class="muted">${e(g.funder)}</p><dl><dt>Status</dt><dd>${e(g.stage)}</dd>${[['Deadline', g.deadline], ['Submitted', g.submittedAt], ['Confirmation number', g.confirmation], ['Decision expected', g.decisionExpected], ['Amount requested', g.ask ? `$${g.ask.toLocaleString('en-US')}` : ''], ['Amount awarded', g.stage === 'Awarded' && g.awarded ? `$${g.awarded.toLocaleString('en-US')}` : ''], ['Funder report due', g.stage === 'Awarded' ? g.reportDue : '']].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${e(v)}</dd>`).join('')}</dl><h3>Updates</h3>${g.log.filter(l => l.shared).map(l => `<p>${e(l.at.slice(0, 10))}: ${e(l.text)}</p>`).join('')}</section>`).join('');
-  send(req, res, 200, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Grant status report | ${e(client.org)}</title><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/styles.css?v=5"><link rel="stylesheet" href="/css/landing.css?v=2"></head><body><main class="landing-main stack report"><p class="eyebrow">GRANT STATUS REPORT</p><h1>${e(client.org)}</h1><p class="muted">Prepared by ${e(db.settings.business || db.settings.contactName || 'your grant service')}${db.settings.email ? ` · ${e(db.settings.email)}` : ''} · ${new Date().toISOString().slice(0, 10)}</p>${items || '<p>No applications yet.</p>'}</main></body></html>`);
+  if (!client) return send(req, res, 404, 'This link is not active.', mimes['.txt']);
+  if (req.method === 'POST') {
+    const values = await form(req, 200_000);
+    const result = values && portal.post(client, action, values);
+    return result ? redirect(res, `/report/${token}?m=${result}`) : send(req, res, 403, 'Invalid request', mimes['.txt']);
+  }
+  if (action) return send(req, res, 404, 'Page not found', mimes['.txt']);
+  return send(req, res, 200, portal.page(client, portal.messages[url.searchParams.get('m')]));
 }
 async function file(req, res, filename) {
   try { send(req, res, 200, await readFile(path.join(__dirname, filename)), mimes[path.extname(filename)]); }
@@ -134,6 +140,7 @@ const server = http.createServer(async (req, res) => {
     const isPublic = p === '/' || ['/robots.txt', '/sitemap.xml'].includes(p) || /^\/(?:css|assets)\/[\w.-]+$/.test(p) || p === '/js/landing.js' || p === '/thanks';
     headers(res, isPublic);
     if (p.startsWith('/api/')) return await api(req, res, url);
+    if (p.startsWith('/report/') && ['GET', 'HEAD', 'POST'].includes(req.method)) return await report(req, res, url);
     if (req.method === 'POST' && p === '/inquiry') {
       const values = await form(req);
       if (!values) return send(req, res, 403, 'Invalid request', mimes['.txt']);
@@ -157,15 +164,15 @@ const server = http.createServer(async (req, res) => {
       }
       const userMatches = same(values.get('username') || '', GRANTFLOW_USERNAME);
       const passMatches = same(values.get('password') || '', GRANTFLOW_PASSWORD);
-      if (!userMatches || !passMatches) return login(req, res, { message: 'The username or password was not accepted.', code: 401, next });
-      return redirect(res, next, [issue('session', 8 * 60 * 60), cookie('pin', '', 0)]);
+      const who = userMatches && passMatches ? 'admin' : teamLogin(values.get('username') || '', values.get('password') || '');
+      if (!who) return login(req, res, { message: 'The username or password was not accepted.', code: 401, next });
+      return redirect(res, next, [issue('session', 8 * 60 * 60, who), cookie('pin', '', 0)]);
     }
     if (!['GET', 'HEAD'].includes(req.method)) return send(req, res, 405, 'Method not allowed', mimes['.txt']);
     if (p === '/') return file(req, res, 'index.html');
     if (p === '/healthz') return send(req, res, configured ? 200 : 503, configured ? 'ok' : 'auth configuration missing', mimes['.txt']);
     if (p === '/login') return authorized(req, 'session') ? redirect(res, safeNext(url.searchParams.get('next'))) : login(req, res, { next: safeNext(url.searchParams.get('next')) });
     if (p === '/thanks') return file(req, res, 'thanks.html');
-    if (p.startsWith('/report/')) return report(req, res, p.slice(8));
     if (p === '/app') return redirect(res, '/app/');
     if (p === '/app/') return authorized(req, 'session') ? file(req, res, 'workspace.html') : redirect(res, '/login?next=%2Fapp%2F');
     if (isPublic && p !== '/') return file(req, res, p.slice(1));

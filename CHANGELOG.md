@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0
+
+- Representative logins with assigned clients and server-enforced limits.
+- Client portal with self-serve details, draft review and approval.
+- Next step, readiness, risk warnings, insights, draft reuse and calendar export.
+
 ## 2.0.0 — 2026-12-31
 
 - GrantFlow is now a grant-service workspace: inquiries, clients, Grants.gov import, drafting, submission gate, follow-up, client reports and flat-fee tracking.

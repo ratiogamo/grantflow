@@ -116,3 +116,11 @@ dd + dt { margin-top: .75rem; }
 @media (prefers-reduced-motion: no-preference) {
   a, button { transition: background-color .15s, border-color .15s; }
 }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.wide { grid-column: 1 / -1; }
+.doc { white-space: pre-wrap; overflow-wrap: anywhere; }
+.alert { border-color: #8a5a3b; }
+@media (max-width: 620px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+@media print { .sidebar, .topbar, .actions, .back { display: none; } .app { display: block; } body, main, .surface { background: #fff; color: #000; } .muted, dt, .eyebrow { color: #333; } }
+.metric strong { overflow-wrap: anywhere; }
+@media (max-width: 520px) { .content .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

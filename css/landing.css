@@ -16,3 +16,6 @@
 .login-error { color: #ffb9b9; font-weight: 650; }
 @media (max-width: 780px) { .landing-hero, .landing-workflow .metrics { grid-template-columns: minmax(0, 1fr); } }
 .footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.1rem; }
+.trap { position: absolute; left: -10000px; }
+#contact { margin-block: 2rem; }
+.report { padding-block: 2rem; }

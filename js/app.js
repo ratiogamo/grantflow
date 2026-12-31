@@ -1,165 +1,268 @@
 (() => {
   'use strict';
-  const D = window.GF_DATA;
   const app = document.querySelector('#app');
   const status = document.querySelector('#status');
-  const key = 'grantflow-demo-v2';
-  const fresh = () => ({ profile: { ...D.profile }, pipeline: { o1: 'Evaluating', o3: 'Drafting' }, checks: {}, readiness: {}, drafts: {}, targets: {} });
-  let data = fresh();
-  let storageAvailable = true;
-  try { data = { ...data, ...JSON.parse(localStorage.getItem(key)) }; } catch { /* Start with demo defaults. */ }
-  const save = (message) => {
-    try { localStorage.setItem(key, JSON.stringify(data)); } catch { storageAvailable = false; }
-    const notice = storageAvailable ? message : `${message} Browser storage is unavailable; changes will not survive a reload.`;
-    status.textContent = notice;
-    clearTimeout(save.timer);
-    save.timer = setTimeout(() => { status.textContent = ''; }, 4500);
+  let S;
+  let found = null;
+
+  const CHECKS = [
+    ['eligibility', 'I read the notice and the client is eligible'],
+    ['agreement', 'Client signed my service agreement'],
+    ['registration', 'Client registrations are active past the deadline (SAM.gov for federal)'],
+    ['access', 'Client authorized me in the funder portal under my own login'],
+    ['narrative', 'Narrative is final'],
+    ['budget', 'Budget and justification are final'],
+    ['attachments', 'Required forms and attachments are collected'],
+    ['approval', 'Client approved the final package in writing'],
+    ['validated', 'Funder or portal confirmed receipt without errors'],
+  ];
+  const OPEN = ['Eligibility', 'Drafting', 'Client review', 'Ready to submit'];
+  const WAITING = ['Submitted', 'Under review'];
+
+  const e = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const usd = n => `$${Number(n || 0).toLocaleString('en-US')}`;
+  const today = () => new Date().toLocaleDateString('en-CA');
+  const days = d => Math.round((Date.parse(d) - Date.parse(today())) / 864e5);
+  const due = d => { const n = days(d); return n < 0 ? `${-n} days overdue` : n === 0 ? 'today' : `in ${n} days`; };
+  const client = id => S.clients.find(c => c.id === id);
+  const link = (route, label, cls = 'text-link') => `<a class="${cls}" href="#/${route}">${label}</a>`;
+  const head = (label, title, intro = '', action = '') => `<header class="page-head"><div><p class="eyebrow">${label}</p><h1 tabindex="-1">${title}</h1>${intro ? `<p class="lede">${intro}</p>` : ''}</div>${action}</header>`;
+  const field = (name, label, value, type = 'text', extra = '') => `<label>${label}<input name="${name}" type="${type}" value="${e(value || '')}" ${extra}></label>`;
+  const area = (name, label, value, rows = 3, extra = '') => `<label class="wide">${label}<textarea name="${name}" rows="${rows}" ${extra}>${e(value)}</textarea></label>`;
+  const panel = (title, body, cls = '') => `<section class="surface panel stack ${cls}"><h2>${title}</h2>${body}</section>`;
+  const card = g => `<a class="pipeline-card" href="#/grant/${g.id}"><strong>${e(g.title)}</strong><span>${e(client(g.clientId)?.org)} · ${e(g.stage)}${g.deadline ? ` · deadline ${g.deadline}` : ''}</span></a>`;
+
+  const say = message => {
+    status.textContent = message;
+    clearTimeout(say.timer);
+    say.timer = setTimeout(() => { status.textContent = ''; }, 6000);
   };
-  const e = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const nav = [['dashboard', 'Overview', 'home'], ['matches', 'Discover', 'search'], ['pipeline', 'Pipeline', 'board'], ['profile', 'Profile', 'user'], ['compliance', 'Readiness', 'check']];
-  const paths = { home: 'M3 10l9-7 9 7v10H3z M9 20v-7h6v7', search: 'M21 21l-5-5 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0', board: 'M3 4h18v16H3z M9 4v16 M15 4v16', user: 'M20 21v-2a8 8 0 0 0-16 0v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0', check: 'M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z M8 11l3 3 5-5', arrow: 'M4 12h15m-6-6 6 6-6 6' };
-  const icon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
-  const link = (route, label, cls = 'button') => `<a class="${cls}" href="#/${route}">${label}</a>`;
-  const official = (url, label) => `<a class="text-link" href="${url}" target="_blank" rel="noopener noreferrer">${label} <span aria-hidden="true">↗</span><span class="sr-only"> (opens in new tab)</span></a>`;
-  const tag = (label) => `<span class="tag">${e(label)}</span>`;
-  const heading = (label, title, intro, action = '') => `<header class="page-head"><div><p class="eyebrow">${label}</p><h1 tabindex="-1">${title}</h1><p class="lede">${intro}</p></div>${action}</header>`;
-  const date = (o) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(Date.UTC(2026, 11, 19 + o.days));
-  const targetDate = (o) => {
-    const value = new Date(`${data.targets[o.id]}T00:00:00Z`);
-    return Number.isNaN(value.getTime()) ? '' : new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(value);
-  };
-  const checks = (id) => data.checks[id] || [];
-  const tokens = (s) => new Set(s.toLowerCase().match(/[a-z0-9]+/g) || []);
-  const fit = (o) => [...tokens(data.profile.focus)].filter(word => tokens(o.tags).has(word)).length;
-  const sorted = () => [...D.opportunities].sort((a, b) => fit(b) - fit(a) || a.days - b.days);
-  const find = (id) => D.opportunities.find(o => o.id === id);
-  const resource = (o) => official(o.resource, `${o.agency} program resources`);
-  function card(o) {
-    const n = fit(o);
-    return `<a class="opportunity surface" href="#/opportunity/${o.id}"><span class="agency" aria-hidden="true">${o.agency}</span><div><span class="meta">${o.agency} · ${o.type}</span><h3>${o.title}</h3><div class="tags">${tag(n ? `${n} shared topic${n === 1 ? '' : 's'}` : 'Explore fit')}${data.pipeline[o.id] ? tag(data.pipeline[o.id]) : ''}</div></div>${icon('arrow')}</a>`;
+  async function call(method, path, body, raw) {
+    const res = await fetch(`/api/${path}`, { method, headers: body && !raw ? { 'Content-Type': 'application/json' } : {}, body: raw ? body : body && JSON.stringify(body) });
+    if (res.status === 401) { location.assign('/login?next=%2Fapp%2F'); throw new Error('Session ended'); }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    return data;
   }
+  const load = async () => { S = await call('GET', 'state'); };
 
-  function dashboard() {
-    const tracked = D.opportunities.filter(o => data.pipeline[o.id]);
-    const ready = D.readiness.filter(([id]) => data.readiness[id]).length;
-    const metrics = [['Sample opportunities', D.opportunities.length, 'matches', 'search'], ['In your pipeline', tracked.length, 'pipeline', 'board'], ['Readiness tasks done', `${ready}/${D.readiness.length}`, 'compliance', 'check']];
-    return heading('WORKSPACE OVERVIEW', 'Your funding workspace', `A clear view of opportunities, next steps, and application prep for ${e(data.profile.name)}.`, link('matches', 'Explore opportunities', 'button primary'))
-      + `<div class="metrics">${metrics.map(([label, val, route, i]) => `<a class="metric surface" href="#/${route}">${icon(i)}<strong>${val}</strong><span>${label}</span></a>`).join('')}</div>
-      <div class="split"><section><h2>Recommended to explore</h2><div class="stack">${sorted().slice(0, 3).map(card).join('')}</div></section><section><h2>Dates to track</h2><div class="surface panel deadlines">${tracked.sort((a, b) => a.days - b.days).map(o => `<a href="#/opportunity/${o.id}"><strong>${o.title}</strong><span>${targetDate(o) ? `Your target: ${targetDate(o)}` : `Sample: ${date(o)}`}</span></a>`).join('') || '<p class="muted">Save an opportunity to see its dates here.</p>'}</div></section></div>`;
-  }
-
-  function matches(params) {
-    const query = params.get('q') || '';
-    const agency = params.get('agency') || '';
-    const list = sorted().filter(o => (!agency || o.agency === agency) && query.toLowerCase().trim().split(/\s+/).every(term => `${o.title} ${o.agency} ${o.tags} ${o.summary}`.toLowerCase().includes(term)));
-    return heading('OPPORTUNITY DISCOVERY', 'Find your next opportunity', 'Explore sample grants ranked by shared topics in your profile. Topic overlap is not an eligibility determination.')
-      + `<form class="surface panel filters" data-form="search" role="search" aria-label="Opportunity filters"><label>Search opportunities<input name="q" type="search" placeholder="Try manufacturing or NSF" value="${e(query)}" maxlength="120"></label><label>Agency<select name="agency"><option value="">All agencies</option>${[...new Set(D.opportunities.map(o => o.agency))].sort().map(a => `<option${agency === a ? ' selected' : ''}>${a}</option>`).join('')}</select></label><button class="button primary">Search</button></form>
-      <div class="section-row"><h2>${list.length} ${list.length === 1 ? 'result' : 'results'}</h2>${query || agency ? link('matches', 'Clear filters', 'text-link') : ''}</div>
-      <div class="stack">${list.map(card).join('') || '<div class="surface panel"><h3>No opportunities found</h3><p class="muted">Try a broader keyword or clear the agency filter.</p></div>'}</div>`;
-  }
-
-  function pipeline() {
-    return heading('APPLICATION TRACKER', 'Application pipeline', 'Track the stage of each saved opportunity. “Submitted” records your own status; it does not send an application.', link('matches', 'Find opportunities', 'button primary'))
-      + `<div class="board">${D.stages.map(stage => {
-        const list = D.opportunities.filter(o => data.pipeline[o.id] === stage);
-        return `<section class="surface lane"><div class="section-row"><h2>${stage}</h2>${tag(list.length)}</div>${list.map(o => `<a class="pipeline-card" href="#/opportunity/${o.id}"><strong>${o.title}</strong><span>${checks(o.id).length}/${D.requirements.length} checklist items · ${targetDate(o) ? `Target: ${targetDate(o)}` : `Sample: ${date(o)}`}</span></a>`).join('') || '<p class="muted">No applications in this stage.</p>'}</section>`;
-      }).join('')}</div>`;
-  }
-
-  function opportunity(o) {
-    const stage = data.pipeline[o.id];
-    return `<div class="back">${link('matches', '← Discover', 'text-link')} ${link('pipeline', 'Pipeline', 'text-link')}</div>`
-      + heading(`${o.agency} · SAMPLE OPPORTUNITY`, o.title, o.summary, stage ? link(`draft/${o.id}`, 'Open draft', 'button primary') : `<button class="button primary" data-action="add" data-id="${o.id}">Save to pipeline</button>`)
-      + `<div class="split"><section class="surface panel stack"><h2>Application checklist</h2><p class="muted">${checks(o.id).length} of ${D.requirements.length} complete · planning only; confirm against the actual notice.</p>${D.requirements.map((req, i) => `<label class="check-row"><input type="checkbox" data-check="${i}" data-id="${o.id}" ${checks(o.id).includes(i) ? 'checked' : ''}>${req}</label>`).join('')}</section>
-      <section class="surface panel stack"><h2>Opportunity details</h2><dl><dt>Sample deadline</dt><dd>${date(o)}</dd><dt>Topic fit</dt><dd>${fit(o)} shared topics · ${o.tags}</dd><dt>Agency guidance</dt><dd>${resource(o)}</dd></dl>${stage ? `<label>Pipeline stage<select data-stage="${o.id}">${D.stages.map(s => `<option${s === stage ? ' selected' : ''}>${s}</option>`).join('')}</select></label><label>Your target date<input type="date" min="1900-01-01" max="2100-12-31" data-target="${o.id}" value="${e(data.targets[o.id])}"></label><button class="button subtle" data-action="remove" data-id="${o.id}">Remove from pipeline</button>` : ''}</section></div>`;
-  }
-
-  function profile() {
-    return heading('BUSINESS SETTINGS', 'Company profile', 'Edit your basic information and focus topics. Don’t enter confidential or sensitive information in this demo.')
-      + `<form class="surface panel stack form-panel" data-form="profile"><label>Company name<input required name="name" maxlength="100" value="${e(data.profile.name)}"></label><label>State or territory<input name="state" maxlength="80" value="${e(data.profile.state)}"></label><label>Focus topics<input name="focus" maxlength="250" value="${e(data.profile.focus)}" aria-describedby="focus-help"></label><p id="focus-help" class="muted">Use keywords separated by commas. These change how the demo ranks opportunities.</p><div class="actions"><button class="button primary">Save profile</button>${link('matches', 'View matches')}</div></form>`;
-  }
-
-  function readiness() {
-    return heading('PRE-SUBMISSION PLANNING', 'Application readiness', 'Keep track of your own preparation. A completed task does not certify compliance or eligibility.')
-      + `<div class="stack">${D.readiness.map(([id, name, desc, url]) => `<section class="surface panel readiness"><div><h2>${name}</h2><p class="muted">${desc}</p>${official(url, `Official guidance for ${name.toLowerCase()}`)}</div><label class="check-row"><input type="checkbox" data-ready="${id}" ${data.readiness[id] ? 'checked' : ''}>Mark as done<span class="sr-only">: ${name}</span></label></section>`).join('')}</div>`;
-  }
-
-  function draft(o) {
-    const sections = data.drafts[o.id] || {};
-    return `<div class="back">${link(`opportunity/${o.id}`, '← Back to opportunity', 'text-link')}</div>` + heading('APPLICATION WORKSPACE', 'Application draft', `${o.title} · Write and save draft notes locally. No AI generation or agency submission is connected.`)
-      + `<form class="surface panel stack form-panel" data-form="draft" data-id="${o.id}">${D.sections.map((label, i) => `<label>${label}<textarea name="section${i}" rows="4" maxlength="5000" placeholder="Add verified details here…">${e(sections[i])}</textarea></label>`).join('')}
-      <div class="actions"><button class="button primary" value="save">Save draft</button><button class="button" value="download">Download text</button></div></form>`;
-  }
-
-  const missing = () => heading('NOT FOUND', 'This page isn’t available', 'This link may be incomplete or no longer point to a demo page.', link('matches', 'Go to Discover', 'button primary'));
-  function render(moveFocus = false) {
-    const [pathname, query] = (location.hash.slice(1) || `${location.pathname.slice(4)}${location.search}`).replace(/^\//, '').replace(/\/(?=$|\?)/, '').split('?');
-    const route = pathname || 'dashboard';
-    const [page, param] = route.split('/');
-    const o = find(param || (route === 'draft' ? 'o3' : ''));
-    const current = page === 'opportunity' ? 'matches' : page === 'draft' ? 'pipeline' : page;
-    const content = route === 'dashboard' ? dashboard() : route === 'matches' ? matches(new URLSearchParams(query)) : route === 'pipeline' ? pipeline() : route === 'profile' ? profile() : route === 'compliance' ? readiness() : o && (route === 'draft' || route === `draft/${o.id}`) ? draft(o) : o && route === `opportunity/${o.id}` ? opportunity(o) : missing();
-    app.innerHTML = `<aside class="sidebar"><a class="brand" href="#/dashboard"><span class="mark" aria-hidden="true">G</span><span>GrantFlow<small>FUNDING WORKSPACE</small></span></a><nav aria-label="Workspace">${nav.map(([p, label, i]) => `<a href="#/${p}"${current === p ? ` aria-current="${page === p ? 'page' : 'location'}"` : ''}>${icon(i)}<span>${label}</span></a>`).join('')}</nav><div class="side-note"><strong>Demo workspace</strong><span>Local to this browser</span></div></aside>
-      <main id="main" tabindex="-1"><div class="topbar"><span class="workspace-name">${e(data.profile.name)}</span><form method="post" action="/logout"><button class="button">Log out</button></form></div><div class="content"><p class="demo-note">Sample opportunities only. Changes are stored in this browser; nothing is sent to an agency.</p>${content}</div></main>`;
-    document.title = `${app.querySelector('h1').textContent} · GrantFlow`;
-    if (moveFocus) { scrollTo(0, 0); app.querySelector('h1').focus({ preventScroll: true }); }
-  }
-
-  app.addEventListener('click', event => {
-    const button = event.target.closest('[data-action]');
-    if (!button) return;
-    const { action, id } = button.dataset;
-    if (action === 'add') { data.pipeline[id] = 'Saved'; render(); app.querySelector('[data-stage]').focus(); save('Saved to your pipeline.'); }
-    if (action === 'remove') { delete data.pipeline[id]; render(); app.querySelector('[data-action="add"]').focus(); save('Removed from your pipeline.'); }
-  });
-  app.addEventListener('change', ({ target }) => {
-    const { check, id, stage, ready, target: targetId } = target.dataset;
-    if (check !== undefined) {
-      const i = Number(check);
-      const set = new Set(checks(id));
-      if (target.checked) set.add(i); else set.delete(i);
-      data.checks[id] = [...set];
-      const summary = target.closest('section').querySelector('.muted');
-      summary.textContent = `${set.size} of ${D.requirements.length} complete · planning only; confirm against the actual notice.`;
-      save('Checklist updated.');
+  function todayView() {
+    const items = [];
+    for (const g of S.grants) {
+      if (OPEN.includes(g.stage) && g.deadline) items.push([g.deadline, 'Deadline', g]);
+      if (g.followUp && !['Declined', 'Withdrawn'].includes(g.stage)) items.push([g.followUp, 'Follow up', g]);
+      if (WAITING.includes(g.stage) && g.decisionExpected) items.push([g.decisionExpected, 'Decision expected', g]);
+      if (g.stage === 'Awarded' && g.reportDue) items.push([g.reportDue, 'Funder report due', g]);
     }
-    if (stage && D.stages.includes(target.value)) { data.pipeline[stage] = target.value; save('Pipeline stage updated.'); }
-    if (targetId && target.validity.valid) { data.targets[targetId] = target.value; save(target.value ? 'Target date saved.' : 'Target date cleared.'); }
-    if (ready) { data.readiness[ready] = target.checked; save('Readiness updated.'); }
+    items.sort((a, b) => a[0].localeCompare(b[0]));
+    const sam = S.clients.filter(c => c.samExpires && days(c.samExpires) <= 45);
+    const won = S.grants.filter(g => g.stage === 'Awarded');
+    const decided = won.length + S.grants.filter(g => g.stage === 'Declined').length;
+    const sum = list => list.reduce((total, g) => total + (g.fee || 0), 0);
+    const metrics = [['Fees collected', usd(sum(S.grants.filter(g => g.feePaid)))], ['Fees unpaid', usd(sum(S.grants.filter(g => !g.feePaid && g.stage !== 'Withdrawn')))], ['Won for clients', usd(won.reduce((t, g) => t + (g.awarded || 0), 0))], ['Win rate', decided ? `${Math.round(100 * won.length / decided)}%` : 'No results yet'], ['Active clients', S.clients.length], ['New inquiries', S.leads.length]];
+    const steps = !S.clients.length ? panel('Start here', `<p>1. ${link('settings', 'Add your business name, email and flat fee')}</p><p>2. ${link('clients', 'Add your first client')}, or share your public page: <a class="text-link" href="/" target="_blank">${e(location.origin)}</a></p><p>3. Send the client your service agreement from their file.</p><p>4. ${link('find', 'Find a grant')} or add one by hand in the client file.</p>`) : '';
+    return head('TODAY', 'What needs you', 'Deadlines, follow-ups and money in one place.')
+      + `<div class="metrics">${metrics.map(([label, value]) => `<div class="metric surface"><strong>${value}</strong><span>${label}</span></div>`).join('')}</div>${steps}
+      <div class="split">${panel('Due next', items.slice(0, 15).map(([d, what, g]) => `<a class="pipeline-card" href="#/grant/${g.id}"><strong>${what} ${due(d)}: ${e(g.title)}</strong><span>${e(client(g.clientId)?.org)} · ${d}</span></a>`).join('') || '<p class="muted">Nothing scheduled.</p>')}
+      ${panel('Watch', [...sam.map(c => `<a class="pipeline-card alert" href="#/client/${c.id}"><strong>SAM.gov expires ${due(c.samExpires)}</strong><span>${e(c.org)}</span></a>`), ...S.leads.slice(0, 5).map(l => `<a class="pipeline-card" href="#/clients"><strong>New inquiry: ${e(l.org)}</strong><span>${e(l.name)}</span></a>`)].join('') || '<p class="muted">No warnings.</p>')}</div>`;
+  }
+
+  function clientsView() {
+    const leads = S.leads.map(l => `<div class="pipeline-card"><strong>${e(l.org)}</strong><span>${e(l.name)} · ${e(l.email)} ${e(l.phone)}</span><p>${e(l.message)}</p><div class="actions"><button class="button primary" data-act="convert" data-id="${l.id}">Make client</button><button class="button" data-act="delete" data-path="leads/${l.id}">Delete</button></div></div>`).join('');
+    return head('CLIENTS', 'Clients and inquiries')
+      + (leads ? panel(`Inquiries (${S.leads.length})`, leads) : '')
+      + `<div class="split">${panel('Your clients', S.clients.map(c => `<a class="pipeline-card" href="#/client/${c.id}"><strong>${e(c.org)}</strong><span>${e(c.contact)} · ${S.grants.filter(g => g.clientId === c.id).length} grants</span></a>`).join('') || '<p class="muted">No clients yet.</p>')}
+      ${panel('Add a client', `<form class="stack" data-form="new-client">${field('org', 'Organization', '', 'text', 'required')}${field('contact', 'Contact person')}${field('email', 'Email', '', 'email')}${field('phone', 'Phone', '', 'tel')}<button class="button primary">Add client</button></form>`)}</div>`;
+  }
+
+  function clientView(c) {
+    const reportUrl = c.share ? `${location.origin}/report/${c.share}` : '';
+    const mail = `mailto:${encodeURIComponent(c.email || '')}?subject=${encodeURIComponent('Your grant status report')}&body=${encodeURIComponent(`Hello ${c.contact || ''},\n\nHere is your current grant status: ${reportUrl}\n\n${S.settings.contactName || ''}`)}`;
+    return `<div class="back">${link('clients', '← Clients')}</div>` + head('CLIENT FILE', e(c.org), '', link(`agreement/${c.id}`, 'Service agreement', 'button'))
+      + panel('Grants', `${S.grants.filter(g => g.clientId === c.id).map(card).join('') || '<p class="muted">None yet.</p>'}<div class="actions">${link('find', 'Search Grants.gov', 'button')}</div>
+        <form class="grid2" data-form="new-grant" data-id="${c.id}">${field('title', 'Add a grant by hand: title', '', 'text', 'required')}${field('funder', 'Funder')}${field('url', 'Notice link', '', 'url')}${field('deadline', 'Deadline', '', 'date')}<button class="button primary wide">Add grant</button></form>`)
+      + panel('Report to client', c.share
+        ? `<p><a class="text-link" href="${reportUrl}" target="_blank" rel="noopener">${reportUrl}</a></p><p class="muted">Anyone with this link can read the report. It shows status and the updates you marked as shared.</p><div class="actions"><button class="button" data-act="copy" data-text="${e(reportUrl)}">Copy link</button><a class="button" href="${e(mail)}">Email it</a><button class="button" data-act="share" data-id="${c.id}" data-off="1">Turn link off</button></div>`
+        : `<div class="actions"><button class="button" data-act="share" data-id="${c.id}">Create private report link</button></div>`)
+      + panel('Intake', `<p class="muted">Drafts are written from these answers. Do not store tax IDs, Social Security numbers, bank details or client passwords.</p>
+        <form class="grid2" data-form="client" data-id="${c.id}">${field('org', 'Organization', c.org, 'text', 'required')}${field('contact', 'Contact person', c.contact)}${field('email', 'Email', c.email, 'email')}${field('phone', 'Phone', c.phone, 'tel')}${field('website', 'Website', c.website, 'url')}${field('entityType', 'Type (LLC, nonprofit, city…)', c.entityType)}${field('state', 'State', c.state)}${field('uei', 'SAM.gov Unique Entity ID', c.uei)}${field('samExpires', 'SAM.gov expiration', c.samExpires, 'date')}${field('agreementSigned', 'Agreement signed on', c.agreementSigned, 'date')}${field('focus', 'Focus keywords', c.focus)}
+        ${area('mission', 'What does the organization do?', c.mission)}${area('problem', 'What problem needs funding?', c.problem)}${area('project', 'What would the money pay for?', c.project)}${area('team', 'Who does the work, and their experience?', c.team)}${area('budgetNotes', 'Budget: costs and amounts', c.budgetNotes)}${area('pastAwards', 'Past grants and results', c.pastAwards)}${area('notes', 'Private notes (never sent to the AI or the report)', c.notes)}
+        <button class="button primary wide">Save intake</button></form>`)
+      + `<div class="actions"><button class="button subtle" data-act="delete" data-path="clients/${c.id}" data-go="clients">Delete client and all their grants</button></div>`;
+  }
+
+  function agreementView(c) {
+    const me = S.settings.business || S.settings.contactName || '[your business name]';
+    const agreement = `GRANT SERVICES AGREEMENT
+
+Between ${me} ("Provider") and ${c.org} ("Client"). Date: ${today()}
+
+1. Services. Provider checks eligibility, drafts the application from Client's information, submits it after Client's written approval, follows up until the funder's decision and reports status to Client.
+2. Fee. A flat fee of ${usd(S.settings.defaultFee)} per application, due [ON SIGNING / SCHEDULE]. The fee is for services performed. It is not a percentage of any award and does not depend on winning. Client will not pay it from grant funds unless the award terms allow it.
+3. No guarantee. The funder alone decides awards.
+4. Client duties. Give true and complete information, review drafts on time, keep registrations active and approve the final package in writing. Client is responsible for the accuracy of what is submitted.
+5. Portal access. Client gives Provider a delegated role under Provider's own login where the portal allows it. Client does not share passwords.
+6. Confidentiality. Provider uses Client information only for this work. Drafting may use AI tools.
+7. Ownership. Client owns the submitted application.
+8. Ending. Either side may end this agreement in writing. Fees for work already done remain due. Refunds: [TERMS].
+9. Governing law: [STATE].
+
+Provider: ______________________    Client: ______________________
+Name/date: _____________________    Name/date: _____________________`;
+    return `<div class="back">${link(`client/${c.id}`, '← Client file')}</div>` + head('AGREEMENT', 'Service agreement', 'A starting template, not legal advice. Fill the [brackets] and have a lawyer review it before first use.')
+      + `<div class="actions"><button class="button primary" data-act="copy" data-text="${e(agreement)}">Copy text</button><button class="button" data-act="print">Print or save PDF</button></div><div class="surface panel doc">${e(agreement)}</div>`;
+  }
+
+  function findView() {
+    const q = found?.q ?? '';
+    const results = found && (found.results.map(o => `<div class="pipeline-card"><strong>${e(o.title)}</strong><span>${e(o.funder)} · ${e(o.number)} · ${o.deadline ? `closes ${o.deadline}` : 'no close date'} · ${e(o.status)}</span><div class="actions"><a class="text-link" href="https://www.grants.gov/search-results-detail/${Number(o.oppId)}" target="_blank" rel="noopener">Read notice</a><button class="button" data-act="import" data-id="${e(o.oppId)}" data-deadline="${o.deadline}">Add to client</button></div></div>`).join('') || '<p class="muted">No matches.</p>');
+    return head('FIND FUNDING', 'Search Grants.gov', 'Federal opportunities only. A keyword match is not eligibility: read the notice. Add state, city and foundation grants by hand from the client file.')
+      + `<form class="surface panel grid2" data-form="search">${field('q', 'Keywords', q, 'text', 'required')}<label>Who is applying<select name="eligibility">${[['', 'Anyone'], ['23|99', 'Small business'], ['12|99', 'Nonprofit with 501(c)(3)'], ['13|99', 'Nonprofit without 501(c)(3)'], ['02|99', 'City or township'], ['06|99', 'Public college']].map(([v, l]) => `<option value="${v}"${found?.eligibility === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="wide">Add results to client<select name="client">${S.clients.map(c => `<option value="${c.id}"${found?.client === c.id ? ' selected' : ''}>${e(c.org)}</option>`).join('')}</select></label><button class="button primary wide">Search</button></form>`
+      + (found ? panel(`${found.total} matches${found.total > 50 ? ', showing 50' : ''}`, results) : '');
+  }
+
+  function pipelineView() {
+    return head('PIPELINE', 'Every application')
+      + `<div class="board">${S.stages.map(stage => { const list = S.grants.filter(g => g.stage === stage); return `<section class="surface lane"><div class="section-row"><h2>${stage}</h2><span class="tag">${list.length}</span></div>${list.map(card).join('')}</section>`; }).join('')}</div>`;
+  }
+
+  function grantView(g) {
+    const c = client(g.clientId);
+    const files = S.files.filter(f => f.grantId === g.id);
+    return `<div class="back">${link(`client/${c.id}`, `← ${e(c.org)}`)} ${link('pipeline', 'Pipeline')}</div>`
+      + head(e(g.funder || 'GRANT'), e(g.title), `${e(g.stage)}${g.deadline ? ` · deadline ${g.deadline} (${due(g.deadline)})` : ' · no deadline set'}`, g.url ? `<a class="button" href="${e(g.url)}" target="_blank" rel="noopener">Open notice</a>` : '')
+      + panel('Status, dates and fee', `<form class="grid2" data-form="grant" data-id="${g.id}"><label>Stage<select name="stage">${S.stages.map(s => `<option${s === g.stage ? ' selected' : ''}>${s}</option>`).join('')}</select></label>${field('deadline', 'Deadline', g.deadline, 'date')}${field('ask', 'Amount requested ($)', g.ask, 'number', 'min="0"')}${field('submittedAt', 'Submitted on', g.submittedAt, 'date')}${field('confirmation', 'Confirmation number', g.confirmation)}${field('followUp', 'Next follow-up', g.followUp, 'date')}${field('decisionExpected', 'Decision expected', g.decisionExpected, 'date')}${field('awarded', 'Amount awarded ($)', g.awarded, 'number', 'min="0"')}${field('reportDue', 'Funder report due', g.reportDue, 'date')}${field('fee', 'Your flat fee ($)', g.fee, 'number', 'min="0"')}${field('feePaid', 'Fee paid on', g.feePaid, 'date')}${field('title', 'Title', g.title, 'text', 'required')}${field('funder', 'Funder', g.funder)}${field('url', 'Notice link', g.url, 'url')}<button class="button primary wide">Save</button></form>`)
+      + `<div class="split">${panel('Submission checklist', CHECKS.map(([k, label]) => `<label class="check-row"><input type="checkbox" data-check="${k}" data-id="${g.id}" ${g.checks[k] ? 'checked' : ''}>${label}</label>`).join(''))}
+        ${panel('Follow-up log', `<form class="stack" data-form="log" data-id="${g.id}">${area('text', 'New update', '', 2, 'required')}<label class="check-row"><input type="checkbox" name="shared">Show in client report</label><button class="button">Add update</button></form>${g.log.map(l => `<p><span class="meta">${l.at.slice(0, 10)}${l.shared ? ' · client can see' : ''}</span>${e(l.text)}</p>`).join('')}`)}</div>`
+      + panel('Notice requirements', `<form class="stack" data-form="grant" data-id="${g.id}">${area('requirements', 'Paste or edit the rules, scoring criteria and page limits', g.requirements, 8, 'maxlength="30000"')}<button class="button">Save requirements</button></form>`)
+      + panel('Application draft', `<p class="muted">AI drafts use only the client intake and the notice. Check every fact and fill each [NEEDED] before the client sees it.${S.settings.hasKey ? '' : ' Without an API key, use "Copy prompt" in any AI chat and paste the result back.'}</p>
+        <form class="stack" data-form="sections" data-id="${g.id}">${g.sections.map((s, i) => `<label>${e(s.title)}<textarea name="s${i}" rows="6" maxlength="20000">${e(s.body)}</textarea></label><div class="actions"><button type="button" class="button" data-act="draft" data-id="${g.id}" data-i="${i}">Draft with AI</button><button type="button" class="button subtle" data-act="prompt" data-id="${g.id}" data-i="${i}">Copy prompt</button></div>`).join('')}
+        <div class="actions"><button class="button primary">Save draft</button><button type="button" class="button" data-act="download" data-id="${g.id}">Download full draft</button></div></form>`)
+      + panel('Files (10 MB each)', `${files.map(f => `<div class="section-row"><a class="text-link" href="/api/files/${f.id}">${e(f.name)}</a><button class="button subtle" data-act="delete" data-path="files/${f.id}">Delete<span class="sr-only"> ${e(f.name)}</span></button></div>`).join('')}<label>Upload a file (notice, approval email, final package, receipt)<input type="file" data-upload="${g.id}"></label>`)
+      + `<div class="actions"><button class="button subtle" data-act="delete" data-path="grants/${g.id}" data-go="client/${c.id}">Delete this grant</button></div>`;
+  }
+
+  function settingsView() {
+    const s = S.settings;
+    return head('SETTINGS', 'Your business')
+      + `<form class="surface panel grid2" data-form="settings">${field('business', 'Business name', s.business)}${field('contactName', 'Your name', s.contactName)}${field('email', 'Business email', s.email, 'email')}${field('phone', 'Phone', s.phone, 'tel')}${field('defaultFee', 'Flat fee per application ($)', s.defaultFee, 'number', 'min="0"')}${field('model', 'AI model', s.model)}
+        <label class="wide">Anthropic API key (${s.hasKey ? 'saved; leave empty to keep it' : 'optional, turns on "Draft with AI"'})<input name="apiKey" type="password" autocomplete="off"></label>${s.hasKey ? '<label class="check-row wide"><input type="checkbox" name="clearKey">Remove the saved key</label>' : ''}<button class="button primary wide">Save settings</button></form>`
+      + panel('Your data', '<p class="muted">Download a copy of your records regularly. Uploaded files are downloaded one at a time from each grant.</p><div class="actions"><a class="button" href="/api/export">Download records</a></div>');
+  }
+
+  const NAV = [['today', 'Today'], ['clients', 'Clients'], ['find', 'Find'], ['pipeline', 'Pipeline'], ['settings', 'Settings']];
+  function render(focus = false) {
+    const [page = 'today', id] = (location.hash.replace(/^#\/?/, '') || 'today').split('/');
+    const c = client(id);
+    const g = S.grants.find(x => x.id === id);
+    const views = { today: todayView, clients: clientsView, find: findView, pipeline: pipelineView, settings: settingsView, client: c && (() => clientView(c)), agreement: c && (() => agreementView(c)), grant: g && (() => grantView(g)) };
+    const content = views[page]?.() || head('NOT FOUND', 'This page isn’t available', '', link('today', 'Go to Today', 'button'));
+    const current = { client: 'clients', agreement: 'clients', grant: 'pipeline' }[page] || page;
+    app.innerHTML = `<aside class="sidebar"><a class="brand" href="#/today"><span class="mark" aria-hidden="true">G</span><span>GrantFlow<small>GRANT SERVICE</small></span></a><nav aria-label="Workspace">${NAV.map(([p, label]) => `<a href="#/${p}"${current === p ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav></aside>
+      <main id="main" tabindex="-1"><div class="topbar"><span class="workspace-name">${e(S.settings.business || 'Your grant service')}</span><form method="post" action="/logout"><button class="button">Log out</button></form></div><div class="content stack">${content}</div></main>`;
+    document.title = `${app.querySelector('h1').textContent} · GrantFlow`;
+    if (focus) { scrollTo(0, 0); app.querySelector('h1').focus({ preventScroll: true }); }
+  }
+
+  // Re-rendering replaces every form, so keep whatever the user typed but has not saved.
+  async function refresh(saved) {
+    const forms = [...app.querySelectorAll('form[data-form]')].filter(f => f !== saved);
+    const typed = forms.flatMap(f => [...f.elements].filter(el => el.name && (el.type === 'checkbox' ? el.checked !== el.defaultChecked : el.tagName === 'SELECT' ? !el.options[el.selectedIndex]?.defaultSelected : el.value !== el.defaultValue)).map(el => [f.dataset.form, el.name, el.type === 'checkbox' ? el.checked : el.value]));
+    const y = scrollY;
+    await load();
+    render();
+    for (const [form, name, value] of typed) {
+      const el = app.querySelector(`form[data-form="${form}"] [name="${name}"]`);
+      if (el?.type === 'checkbox') el.checked = value; else if (el) el.value = value;
+    }
+    scrollTo(0, y);
+  }
+  const sectionsFrom = (g, form) => g.sections.map((s, i) => ({ title: s.title, body: form.elements[`s${i}`].value }));
+
+  const submit = {
+    'new-client': async (form, v) => { const c = await call('POST', 'clients', v); await load(); location.hash = `/client/${c.id}`; },
+    'new-grant': async (form, v) => { const g = await call('POST', 'grants', { ...v, clientId: form.dataset.id }); await load(); location.hash = `/grant/${g.id}`; },
+    client: async (form, v) => { await call('PATCH', `clients/${form.dataset.id}`, v); await refresh(form); say('Intake saved.'); },
+    grant: async (form, v) => { await call('PATCH', `grants/${form.dataset.id}`, v); await refresh(form); say('Saved.'); },
+    log: async (form, v) => { await call('POST', `grants/${form.dataset.id}/log`, { text: v.text, shared: v.shared === 'on' }); await refresh(form); say('Update added.'); },
+    sections: async form => { const g = S.grants.find(x => x.id === form.dataset.id); await call('PATCH', `grants/${g.id}`, { sections: sectionsFrom(g, form) }); await refresh(form); say('Draft saved.'); },
+    settings: async (form, v) => { await call('PATCH', 'settings', { ...v, clearKey: v.clearKey === 'on' }); await refresh(form); say('Settings saved.'); },
+    search: async (form, v) => { say('Searching…'); const data = await call('GET', `search?q=${encodeURIComponent(v.q)}&eligibility=${encodeURIComponent(v.eligibility)}`); found = { ...data, ...v }; render(); say(`${data.total} matches.`); },
+  };
+
+  const act = {
+    convert: async b => { const c = await call('POST', `leads/${b.dataset.id}/convert`, {}); await load(); location.hash = `/client/${c.id}`; },
+    share: async b => { await call('POST', `clients/${b.dataset.id}/share`, { off: Boolean(b.dataset.off) }); await refresh(); },
+    copy: async b => { await navigator.clipboard.writeText(b.dataset.text); say('Copied.'); },
+    print: async () => print(),
+    delete: async b => { if (!confirm('Delete this permanently?')) return; await call('DELETE', b.dataset.path); if (b.dataset.go) { await load(); location.hash = `/${b.dataset.go}`; } else await refresh(); },
+    import: async b => {
+      const target = app.querySelector('[name=client]').value;
+      if (!target) return say('Add a client first.');
+      const g = await call('POST', 'grants', { clientId: target, oppId: b.dataset.id, deadline: b.dataset.deadline });
+      await load(); location.hash = `/grant/${g.id}`;
+    },
+    draft: async b => {
+      const form = b.closest('form');
+      const g = S.grants.find(x => x.id === b.dataset.id);
+      const box = form.elements[`s${b.dataset.i}`];
+      say('Writing a draft. This can take a minute.');
+      // Save first so the AI sees what is on screen.
+      await call('PATCH', `grants/${g.id}`, { sections: sectionsFrom(g, form) });
+      const { text } = await call('POST', `grants/${g.id}/draft`, { section: Number(b.dataset.i) });
+      box.value = text;
+      say('Draft added. Review it, then press Save draft.');
+    },
+    prompt: async b => {
+      const form = b.closest('form');
+      const g = S.grants.find(x => x.id === b.dataset.id);
+      await call('PATCH', `grants/${g.id}`, { sections: sectionsFrom(g, form) });
+      const { text } = await call('GET', `grants/${g.id}/prompt/${b.dataset.i}`);
+      await navigator.clipboard.writeText(text);
+      say('Prompt copied. Paste it into your AI chat.');
+    },
+    download: async b => {
+      const g = S.grants.find(x => x.id === b.dataset.id);
+      const body = sectionsFrom(g, b.closest('form')).map(s => `${s.title.toUpperCase()}\n\n${s.body}`).join('\n\n\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([`${g.title}\n${client(g.clientId).org}\n\n${body}\n`], { type: 'text/plain;charset=utf-8' }));
+      a.download = 'application-draft.txt';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    },
+  };
+
+  const run = async (work, control) => {
+    if (control) control.disabled = true;
+    try { await work(); } catch (error) { say(error.message); } finally { if (control?.isConnected) control.disabled = false; }
+  };
+  app.addEventListener('click', event => {
+    const button = event.target.closest('[data-act]');
+    if (button) run(() => act[button.dataset.act](button), button);
   });
   app.addEventListener('submit', event => {
     const form = event.target;
     if (!form.dataset.form) return;
     event.preventDefault();
-    const f = new FormData(form);
-    if (form.dataset.form === 'search') {
-      const params = new URLSearchParams();
-      for (const [k, v] of f) if (v.trim()) params.set(k, v.trim());
-      const hash = `/matches${params.size ? `?${params}` : ''}`;
-      if (location.hash === `#${hash}`) render(true); else location.hash = hash;
-    }
-    if (form.dataset.form === 'profile') {
-      if (!f.get('name').trim()) { save('Enter a company name.'); form.elements.name.focus(); return; }
-      data.profile = { name: f.get('name').trim(), state: f.get('state').trim(), focus: f.get('focus').trim() };
-      app.querySelector('.workspace-name').textContent = data.profile.name;
-      save('Company profile saved.');
-    }
-    if (form.dataset.form === 'draft') {
-      const sections = D.sections.map((_, i) => f.get(`section${i}`));
-      data.drafts[form.dataset.id] = sections;
-      if (event.submitter?.value === 'download') {
-        const text = `GrantFlow demo draft\n${find(form.dataset.id).title}\n\n${D.sections.map((label, i) => `${label}\n${sections[i]}`).join('\n\n')}`;
-        const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-        const a = document.createElement('a'); a.href = url; a.download = 'grantflow-draft.txt'; a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        save('Draft downloaded.');
-      } else save('Draft saved.');
-    }
+    run(() => submit[form.dataset.form](form, Object.fromEntries(new FormData(form))), event.submitter);
   });
-  window.addEventListener('hashchange', () => render(true));
-  document.querySelector('.skip').addEventListener('click', event => {
-    event.preventDefault();
-    document.querySelector('#main').focus();
+  app.addEventListener('change', ({ target }) => {
+    const { check, id, upload } = target.dataset;
+    if (check) run(async () => {
+      const g = S.grants.find(x => x.id === id);
+      await call('PATCH', `grants/${id}`, { checks: { ...g.checks, [check]: target.checked } });
+      g.checks[check] = target.checked;
+      say('Checklist updated.');
+    });
+    if (upload && target.files[0]) run(async () => {
+      const file = target.files[0];
+      await call('POST', `grants/${upload}/files?name=${encodeURIComponent(file.name)}`, file, true);
+      await refresh();
+      say('File uploaded.');
+    });
   });
-  render();
+  addEventListener('hashchange', () => render(true));
+  document.querySelector('.skip').addEventListener('click', event => { event.preventDefault(); document.querySelector('#main').focus(); });
+  run(async () => { await load(); render(); });
 })();

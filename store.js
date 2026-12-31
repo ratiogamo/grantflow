@@ -10,7 +10,7 @@ const files = path.join(dir, 'files');
 const dbFile = path.join(dir, 'db.json');
 fs.mkdirSync(files, { recursive: true, mode: 0o700 });
 
-const empty = () => ({ settings: { business: '', contactName: '', email: '', phone: '', defaultFee: 0, apiKey: '', model: 'claude-sonnet-5-6' }, leads: [], clients: [], grants: [], files: [] });
+const empty = () => ({ settings: { business: '', contactName: '', email: '', phone: '', defaultFee: 0, apiKey: '', model: 'claude-sonnet-5-6' }, users: [], leads: [], clients: [], grants: [], files: [] });
 // A corrupt database must stop the server, never be replaced with an empty one.
 const db = fs.existsSync(dbFile) ? { ...empty(), ...JSON.parse(fs.readFileSync(dbFile, 'utf8')) } : empty();
 

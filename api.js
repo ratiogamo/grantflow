@@ -1,7 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, createHash, scryptSync, timingSafeEqual } = require('node:crypto');
 const { db, save, id, filePath } = require('./store');
 
 const GRANTS_API = process.env.GRANTS_API || 'https://api.grants.gov/v1/api';
@@ -10,6 +10,9 @@ const STAGES = ['Eligibility', 'Drafting', 'Client review', 'Ready to submit', '
 const SENT = ['Submitted', 'Under review', 'Awarded', 'Declined'];
 const SECTIONS = ['Organization background', 'Statement of need', 'Project description', 'Goals and measurable outcomes', 'Work plan and timeline', 'Budget justification', 'Evaluation and sustainability'];
 const MAX_FILE = 10 * 1024 * 1024;
+// [key, label shown to the client, needed for drafting, textarea rows]
+const INTAKE = [['contact', 'Contact person', true], ['phone', 'Phone'], ['website', 'Website'], ['entityType', 'Organization type (LLC, nonprofit, city…)', true], ['state', 'State', true], ['uei', 'SAM.gov Unique Entity ID (if you have one)'], ['samExpires', 'SAM.gov registration expires'], ['mission', 'What does your organization do?', true, 4], ['problem', 'What problem needs funding?', true, 4], ['project', 'What would the money pay for?', true, 4], ['team', 'Who does the work, and their experience?', true, 3], ['budgetNotes', 'Budget: costs and amounts', true, 4], ['pastAwards', 'Past grants and results', false, 3]];
+const draftKey = grant => createHash('sha256').update(JSON.stringify([grant.ask || 0, grant.sections.map(s => [s.title, s.body])])).digest('base64url').slice(0, 16);
 
 const text = (max = 500) => v => String(v ?? '').slice(0, max);
 const date = v => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
@@ -24,11 +27,63 @@ const settingFields = { business: text(150), contactName: text(100), email: text
 class Fail extends Error { constructor(code, message) { super(message); this.code = code; } }
 const pick = (fields, body) => Object.fromEntries(Object.entries(fields).filter(([k]) => k in body).map(([k, clean]) => [k, clean(body[k])]));
 const find = (list, key) => list.find(x => x.id === key) || (() => { throw new Fail(404, 'Not found'); })();
-const log = (grant, entry, shared = false) => grant.log.unshift({ id: id(), at: new Date().toISOString(), text: entry, shared });
+const log = (grant, entry, shared = false, by = '') => grant.log.unshift({ id: id(), at: new Date().toISOString(), text: entry, shared, by });
+const hashPassword = (password, salt) => scryptSync(password, salt, 32).toString('base64url');
+const safeUser = ({ hash, salt, epoch, ...user }) => user;
 
-function publicState() {
+function setPassword(user, password) {
+  if (String(password || '').length < 12) throw new Fail(400, 'Use a password of at least 12 characters.');
+  user.salt = randomBytes(16).toString('base64url');
+  user.hash = hashPassword(String(password).slice(0, 200), user.salt);
+  user.epoch = (user.epoch || 0) + 1; // Signs out existing sessions.
+}
+// Returns the session identity of a team member, or '' when the sign-in is wrong.
+function teamLogin(username, password) {
+  const user = db.users.find(u => u.active && u.username === String(username).trim().toLowerCase());
+  const given = Buffer.from(hashPassword(String(password).slice(0, 200), user?.salt || 'none'));
+  return user && timingSafeEqual(given, Buffer.from(user.hash)) ? `${user.id}:${user.epoch}` : '';
+}
+function actorFor(who) {
+  if (who === 'admin') return { role: 'admin', name: db.settings.contactName || 'Admin' };
+  const [userId, epoch] = String(who).split(':');
+  const user = db.users.find(u => u.id === userId && u.active && String(u.epoch) === epoch);
+  return user ? { role: 'user', id: user.id, name: user.name } : null;
+}
+
+// A team member works only on assigned clients and never sees fee records.
+const mine = (actor, clientId) => actor.role === 'admin' || db.clients.some(c => c.id === clientId && c.repId === actor.id);
+const canSee = (actor, grantId) => db.grants.some(g => g.id === grantId && mine(actor, g.clientId));
+const withoutFee = ({ fee, feePaid, ...grant }) => grant;
+
+function authorize(actor, method, [resource, key, action], body) {
+  if (actor.role === 'admin') return;
+  const deny = () => { throw new Fail(403, 'Only the admin can do that.'); };
+  const owned = () => {
+    const ok = resource === 'clients' ? mine(actor, key)
+      : resource === 'grants' ? canSee(actor, key)
+      : db.files.some(f => f.id === key && canSee(actor, f.grantId));
+    if (!ok) throw new Fail(404, 'Not found');
+  };
+  delete body.fee; delete body.feePaid; delete body.repId;
+  if (method === 'GET') { if (resource === 'grants') return owned(); return ['state', 'search', 'calendar'].includes(resource) ? undefined : deny(); }
+  if (!['clients', 'grants', 'files'].includes(resource)) deny();
+  if (method === 'DELETE') return resource === 'files' ? owned() : deny();
+  if (key) return owned();
+  if (method === 'POST' && resource === 'grants' && !mine(actor, body.clientId)) throw new Fail(404, 'Not found');
+  if (action) deny();
+}
+
+function publicState(actor) {
   const { apiKey, ...settings } = db.settings;
-  return { ...db, settings: { ...settings, hasKey: Boolean(apiKey) }, stages: STAGES };
+  const me = { role: actor.role, name: actor.name };
+  if (actor.role === 'admin') return { ...db, users: db.users.map(safeUser), settings: { ...settings, hasKey: Boolean(apiKey) }, stages: STAGES, me };
+  const grants = db.grants.filter(g => mine(actor, g.clientId));
+  const { business, contactName, email, defaultFee } = settings;
+  return {
+    me, stages: STAGES, leads: [], users: [], settings: { business, contactName, email, defaultFee, hasKey: Boolean(apiKey) },
+    clients: db.clients.filter(c => c.repId === actor.id), grants: grants.map(withoutFee),
+    files: db.files.filter(f => grants.some(g => g.id === f.grantId)),
+  };
 }
 
 function dropGrant(grant) {
@@ -37,10 +92,17 @@ function dropGrant(grant) {
   db.grants = db.grants.filter(g => g !== grant);
 }
 
-function updateGrant(grant, body) {
+function updateGrant(grant, body, actor) {
   const next = { ...grant, ...pick(grantFields, body) };
   if (body.checks) next.checks = Object.fromEntries(Object.entries(body.checks).slice(0, 30).map(([k, v]) => [text(40)(k), flag(v)]));
   if (body.sections) next.sections = body.sections.slice(0, 20).map(s => ({ title: text(150)(s.title), body: text(20000)(s.body) }));
+  // An approval covers one exact text and amount; editing either before submission withdraws it.
+  if (!SENT.includes(grant.stage) && grant.checks.approval && draftKey(next) !== draftKey(grant)) {
+    next.checks = { ...next.checks, approval: false };
+    next.approval = null;
+    log(next, 'The draft or amount changed, so it needs approval again.', true);
+    if (next.stage === 'Ready to submit' && (!body.stage || body.stage === grant.stage)) next.stage = 'Client review';
+  }
   if (body.stage && body.stage !== grant.stage) {
     if (!STAGES.includes(body.stage)) throw new Fail(400, 'Unknown stage');
     if (SENT.includes(body.stage)) {
@@ -48,7 +110,7 @@ function updateGrant(grant, body) {
       if (!next.submittedAt || !next.confirmation) throw new Fail(409, 'Add the submission date and confirmation number first.');
     }
     next.stage = body.stage;
-    log(next, `Stage changed to ${body.stage}.`, true);
+    log(next, `Stage changed to ${body.stage}.`, true, actor.name);
   }
   Object.assign(grant, next);
 }
@@ -122,23 +184,51 @@ CURRENT DRAFT (improve it if present)
 ${section.body}`;
 }
 
-async function handle(method, parts, params, body, raw) {
+function calendar(actor) {
+  const escape = v => String(v).replace(/[\\;,]/g, '\\$&').replace(/[\r\n]+/g, ' ');
+  const events = [];
+  for (const g of db.grants.filter(g => mine(actor, g.clientId))) {
+    const org = db.clients.find(c => c.id === g.clientId)?.org || '';
+    const closed = ['Declined', 'Withdrawn'].includes(g.stage);
+    const open = !SENT.includes(g.stage) && g.stage !== 'Withdrawn';
+    for (const [key, label, show] of [['deadline', 'Deadline', open], ['followUp', 'Follow up', !closed], ['decisionExpected', 'Decision expected', ['Submitted', 'Under review'].includes(g.stage)], ['reportDue', 'Funder report due', g.stage === 'Awarded']]) {
+      if (show && g[key]) events.push(['BEGIN:VEVENT', `UID:${g.id}-${key}@grantflow`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`, `DTSTART;VALUE=DATE:${g[key].replace(/-/g, '')}`, `SUMMARY:${escape(`${label}: ${g.title} (${org})`)}`, 'END:VEVENT'].join('\r\n'));
+    }
+  }
+  return { calendar: ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//GrantFlow//EN', ...events, 'END:VCALENDAR', ''].join('\r\n') };
+}
+
+async function handle(method, parts, params, body, raw, actor) {
+  authorize(actor, method, parts, body);
+  const result = await route(method, parts, params, body, raw, actor);
+  return actor.role !== 'admin' && result?.sections ? withoutFee(result) : result;
+}
+
+async function route(method, parts, params, body, raw, actor) {
   const [resource, key, action, extra] = parts;
   if (method === 'GET') {
-    if (resource === 'state') return publicState();
+    if (resource === 'state') return publicState(actor);
     if (resource === 'search') return search(params);
-    if (resource === 'export') return publicState();
+    if (resource === 'export') return publicState(actor);
+    if (resource === 'calendar') return calendar(actor);
     if (resource === 'grants' && action === 'prompt') { const g = find(db.grants, key); return { text: prompt(g, g.sections[Number(extra)] || g.sections[0]) }; }
   }
   if (method === 'POST') {
+    if (resource === 'users' && !key) {
+      const user = { id: id(), name: text(100)(body.name).trim(), username: text(100)(body.username).trim().toLowerCase(), active: true };
+      if (!user.name || !user.username) throw new Fail(400, 'Name and username are required.');
+      if (user.username === String(process.env.GRANTFLOW_USERNAME || '').toLowerCase() || db.users.some(u => u.username === user.username)) throw new Fail(409, 'That username is taken.');
+      setPassword(user, body.password);
+      db.users.push(user); save(); return safeUser(user);
+    }
     if (resource === 'clients' && !key) {
-      const client = { ...pick(clientFields, body), id: id(), created: new Date().toISOString(), share: '' };
+      const client = { ...pick(clientFields, body), id: id(), created: new Date().toISOString(), share: '', repId: actor.role === 'user' ? actor.id : '' };
       if (!client.org?.trim()) throw new Fail(400, 'Organization name is required.');
       db.clients.push(client); save(); return client;
     }
     if (resource === 'clients' && action === 'share') {
       const client = find(db.clients, key);
-      client.share = body.off ? '' : randomBytes(24).toString('base64url'); save(); return client;
+      client.share = body.off ? '' : randomBytes(24).toString('base64url'); client.portal = !body.off; save(); return client;
     }
     if (resource === 'leads' && action === 'convert') {
       const lead = find(db.leads, key);
@@ -150,13 +240,13 @@ async function handle(method, parts, params, body, raw) {
       const imported = body.oppId ? await importOpportunity(body.oppId) : {};
       const grant = { ...pick(grantFields, { fee: db.settings.defaultFee, ...body, ...imported }), id: id(), clientId: body.clientId, stage: STAGES[0], checks: {}, sections: SECTIONS.map(title => ({ title, body: '' })), log: [], created: new Date().toISOString() };
       if (!grant.title?.trim()) throw new Fail(400, 'Grant title is required.');
-      log(grant, 'Added to your application list.', true);
+      log(grant, 'Added to your application list.', true, actor.name);
       db.grants.push(grant); save(); return grant;
     }
     if (resource === 'grants' && action === 'log') {
       const grant = find(db.grants, key);
       if (!String(body.text || '').trim()) throw new Fail(400, 'Write the update first.');
-      log(grant, text(2000)(body.text), flag(body.shared)); save(); return grant;
+      log(grant, text(2000)(body.text), flag(body.shared), actor.name); save(); return grant;
     }
     if (resource === 'grants' && action === 'draft') return draft(find(db.grants, key), Number(body.section));
     if (resource === 'grants' && action === 'files') {
@@ -168,17 +258,28 @@ async function handle(method, parts, params, body, raw) {
     }
   }
   if (method === 'PATCH') {
+    if (resource === 'users') {
+      const user = find(db.users, key);
+      if (body.password) setPassword(user, body.password);
+      if ('active' in body) user.active = flag(body.active);
+      save(); return safeUser(user);
+    }
     if (resource === 'settings') {
       Object.assign(db.settings, pick(settingFields, body));
       if (body.apiKey) db.settings.apiKey = text(300)(body.apiKey).trim();
       if (body.clearKey) db.settings.apiKey = '';
-      save(); return publicState().settings;
+      save(); return publicState(actor).settings;
     }
-    if (resource === 'clients') { const c = find(db.clients, key); Object.assign(c, pick(clientFields, body)); save(); return c; }
-    if (resource === 'grants') { const g = find(db.grants, key); updateGrant(g, body); save(); return g; }
+    if (resource === 'clients') { const c = find(db.clients, key); Object.assign(c, pick(clientFields, body));
+      if ('repId' in body) c.repId = db.users.some(u => u.id === body.repId) ? body.repId : ''; save(); return c; }
+    if (resource === 'grants') { const g = find(db.grants, key); updateGrant(g, body, actor); save(); return g; }
   }
   if (method === 'DELETE') {
-    if (resource === 'clients') {
+    if (resource === 'users') {
+      find(db.users, key);
+      db.users = db.users.filter(u => u.id !== key);
+      db.clients.forEach(c => { if (c.repId === key) c.repId = ''; });
+    } else if (resource === 'clients') {
       const client = find(db.clients, key);
       db.grants.filter(g => g.clientId === key).forEach(dropGrant);
       db.clients = db.clients.filter(c => c !== client);
@@ -198,4 +299,4 @@ function addLead(values) {
   db.leads.unshift(lead); save(); return true;
 }
 
-module.exports = { handle, addLead, Fail, MAX_FILE };
+module.exports = { teamLogin, actorFor, canSee, handle, addLead, Fail, MAX_FILE, INTAKE, draftKey };
